@@ -1,0 +1,102 @@
+name: Refresh contribution graphics
+
+on:
+  schedule:
+    # 02:47 IST daily (21:17 UTC)
+    - cron: '17 21 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/contributions.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-contribution-graphics
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out profile repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Generate light and dark contribution snakes
+        uses: Platane/snk/svg-only@v3
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            dist/github-snake.svg?palette=github-light
+            dist/github-snake-dark.svg?palette=github-dark
+
+      - name: Generate 3D contribution calendar
+        uses: yoshi389111/github-profile-3d-contrib@v0.9.2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          USERNAME: ${{ github.repository_owner }}
+
+      - name: Verify graphics exist
+        run: |
+          test -s dist/github-snake.svg
+          test -s dist/github-snake-dark.svg
+          test -s profile-3d-contrib/profile-green-animate.svg
+          test -s profile-3d-contrib/profile-night-green.svg
+
+      - name: Upload generated SVGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: contribution-graphics
+          path: |
+            dist/github-snake.svg
+            dist/github-snake-dark.svg
+            profile-3d-contrib/profile-green-animate.svg
+            profile-3d-contrib/profile-night-green.svg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Prepare output branch
+        shell: bash
+        run: |
+          if git ls-remote --exit-code --heads origin refs/heads/output; then
+            git fetch origin refs/heads/output
+            git switch -C output FETCH_HEAD
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            git switch --orphan output
+          fi
+
+      - name: Retrieve generated images
+        uses: actions/download-artifact@v4
+        with:
+          name: contribution-graphics
+          path: .
+
+      - name: Publish updated images
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- dist/ profile-3d-contrib/
+          if git diff --cached --quiet; then
+            echo "Contribution graphics are unchanged."
+          else
+            git commit -m "chore: refresh contribution graphics"
+            git push origin HEAD:refs/heads/output
+          fi
