@@ -1,4 +1,4 @@
-# Hi, I'm Kanwalpreet Singh 👋
+# Hi, I'm Kanwal preet Singh 👋
 
 **Staff Software Engineer | .NET • React • Angular • Cloud**
 
