@@ -16,6 +16,12 @@ I build distributed applications, work on microservices and cloud-native archite
 ## 📈 Contribution activity
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/contribution-heatmap-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/contribution-heatmap-light.svg">
+  <img alt="Daily contribution heatmap with fixed ranges 0, 1–4, 5–9, 10–15 and 16+" src="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/contribution-heatmap-light.svg" width="100%">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/github-snake-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/github-snake.svg">
   <img alt="Animated contribution snake" src="https://raw.githubusercontent.com/kanwal019/kanwal019/output/dist/github-snake.svg" width="100%">
