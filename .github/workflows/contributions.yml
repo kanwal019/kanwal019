@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/contributions.yml'
+      - 'scripts/contribution-heatmap.mjs'
 
 permissions:
   contents: read
@@ -41,8 +42,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           USERNAME: ${{ github.repository_owner }}
 
+      - name: Generate fixed-threshold contribution heatmaps
+        run: node scripts/contribution-heatmap.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          USERNAME: ${{ github.repository_owner }}
+
       - name: Verify graphics exist
         run: |
+          test -s dist/contribution-heatmap-light.svg
+          test -s dist/contribution-heatmap-dark.svg
           test -s dist/github-snake.svg
           test -s dist/github-snake-dark.svg
           test -s profile-3d-contrib/profile-green-animate.svg
@@ -53,6 +62,8 @@ jobs:
         with:
           name: contribution-graphics
           path: |
+            dist/contribution-heatmap-light.svg
+            dist/contribution-heatmap-dark.svg
             dist/github-snake.svg
             dist/github-snake-dark.svg
             profile-3d-contrib/profile-green-animate.svg
