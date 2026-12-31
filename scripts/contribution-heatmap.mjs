@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 // Fixed thresholds rather than GitHub's relative contribution levels.
@@ -81,6 +81,80 @@ function render(calendar, theme) {
   return lines.join('\n');
 }
 
+
+// Recolour the SVG produced by Platane/snk without changing its snake path.
+// Match the calendar's exact day positions and refuse to publish if they differ.
+function recolorSnake(svg, calendar, theme) {
+  const days = new Map();
+  for (const [col, week] of calendar.weeks.entries()) {
+    for (const day of week.contributionDays) days.set(col + ':' + day.weekday, day);
+  }
+  const levels = new Map();
+  const seen = new Set();
+  const cellPattern = /<rect class="c(?: (c[0-9a-z]+))?" x="(\d+)" y="(\d+)"[^>]*\/>/g;
+  svg = svg.replace(cellPattern, (tag, id, x, y) => {
+    const key = ((Number(x) - 2) / 16) + ':' + ((Number(y) - 2) / 16);
+    const day = days.get(key);
+    if (!day) {
+      assert.ok(!id, 'Snake has a contribution outside the calendar: ' + key);
+      return tag;
+    }
+    assert.ok(!seen.has(key), 'Duplicate snake cell: ' + key);
+    seen.add(key);
+    const bucket = level(day.contributionCount);
+    assert.equal(Boolean(id), bucket > 0, 'Snake and calendar disagree at ' + day.date);
+    if (id) levels.set(id, bucket);
+    return tag.replace('/>', ' data-date="' + escapeXml(day.date) + '" data-count="' + day.contributionCount + '" data-level="' + bucket + '"><title>' + escapeXml(day.date + ': ' + day.contributionCount + ' contributions') + '</title></rect>');
+  });
+  assert.equal(seen.size, days.size, 'Snake and heatmap calendar dimensions differ.');
+
+  // Match both the base fill and the eat animation for each nonempty cell.
+  const eaten = [[], [], [], [], []];
+  const updatedRules = new Set();
+  svg = svg.replace(/@keyframes (c[0-9a-z]+)\{((?:[^{}]|\{[^{}]*\})*)\}\.c\.\1\{([^{}]*)\}/g, (rule, id, frames, css) => {
+    const bucket = levels.get(id);
+    assert.ok(bucket, 'Unexpected animated contribution cell: ' + id);
+    const times = frames.match(/^([\d.]+)%\{fill:var\(--c[1-4]\)\}([\d.]+)%,100%\{fill:var\(--ce\)\}$/);
+    assert.ok(times, 'Unexpected snake animation format for ' + id);
+    eaten[bucket].push([Number(times[1]), Number(times[2])]);
+    updatedRules.add(id);
+    return rule.replace(/var\(--c[1-4]\)/g, 'var(--c' + bucket + ')');
+  });
+  assert.equal(updatedRules.size, levels.size, 'Some snake cells were not recoloured.');
+  svg = svg.replace(/--c([0-4]):[^;}]+/g, (_, n) => '--c' + n + ':' + theme.colors[Number(n)]);
+  svg = svg.replace(/--ce:[^;}]+/, '--ce:' + theme.colors[0]);
+
+  // Rebuild the animated progress bar from the same fixed levels and eat times.
+  const total = levels.size;
+  const fullWidth = calendar.weeks.length * 16;
+  let position = 0;
+  const barRules = [], bars = [];
+  for (let bucket = 1; bucket <= 4; bucket++) {
+    const events = eaten[bucket].sort((a, b) => a[1] - b[1]);
+    if (!events.length) continue;
+    const width = fullWidth * events.length / total;
+    const id = 'fixedbar' + bucket;
+    const frames = ['0%{transform:scale(0,1)}'];
+    for (const [i, [start, end]] of events.entries()) {
+      frames.push(start + '%{transform:scale(' + (i / events.length).toFixed(5) + ',1)}',
+        end + '%{transform:scale(' + ((i + 1) / events.length).toFixed(5) + ',1)}');
+    }
+    frames.push('100%{transform:scale(1,1)}');
+    barRules.push('@keyframes ' + id + '{' + frames.join('') + '}.u.' + id + '{fill:var(--c' + bucket + ');animation-name:' + id + ';transform-origin:' + position.toFixed(3) + 'px 0}');
+    bars.push('<rect class="u ' + id + '" height="12" width="' + width.toFixed(3) + '" x="' + position.toFixed(3) + '" y="144"/>');
+    position += width;
+  }
+  svg = svg.replace(/@keyframes u[0-9a-z]+\{(?:[^{}]|\{[^{}]*\})*\}\.u\.u[0-9a-z]+\{[^{}]*\}/g, '');
+  svg = svg.replace(/<rect class="u u[0-9a-z]+"[^>]*\/>/g, '');
+  svg = svg.replace('</style>', barRules.join('') + '</style>');
+  // Put the bars before the snake body, as in the original SVG.
+  if (bars.length) {
+    assert.ok(svg.includes('<rect class="s s0"'), 'Snake body not found.');
+    svg = svg.replace('<rect class="s s0"', bars.join('') + '<rect class="s s0"');
+  }
+  return svg.replace('</desc>', '; fixed daily levels: 0, 1–4, 5–9, 10–15, 16+.</desc>');
+}
+
 const username = process.env.USERNAME;
 const token = process.env.GITHUB_TOKEN;
 if (!username || !token) throw new Error('USERNAME and GITHUB_TOKEN must be set.');
@@ -106,5 +180,8 @@ if (!calendar || !Number.isInteger(calendar.totalContributions)) throw new Error
 await mkdir('dist', { recursive: true });
 for (const [name, theme] of Object.entries(themes)) {
   await writeFile('dist/contribution-heatmap-' + name + '.svg', render(calendar, theme), 'utf8');
+  const snakePath = 'dist/github-snake' + (name === 'dark' ? '-dark' : '') + '.svg';
+  const snake = await readFile(snakePath, 'utf8');
+  await writeFile(snakePath, recolorSnake(snake, calendar, theme), 'utf8');
 }
-console.log('Generated light and dark heatmaps with fixed thresholds.');
+console.log('Generated light and dark heatmaps and recoloured snake animations with fixed thresholds.');
